@@ -24,18 +24,29 @@ const statusFilters: { value: ApplicantStatus | "all"; label: string }[] = [
 export default function RecruitingPage() {
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ApplicantStatus | "all">(
     "all"
   );
 
   useEffect(() => {
-    setLoading(true);
+    const controller = new AbortController();
+    const { signal } = controller;
     getApplicants({
       limit: 50,
       status: statusFilter === "all" ? undefined : statusFilter,
     })
-      .then(setApplicants)
-      .finally(() => setLoading(false));
+      .then((data) => {
+        if (!signal.aborted) setApplicants(data);
+      })
+      .catch((err) => {
+        if (!signal.aborted)
+          setError(err instanceof Error ? err.message : "Failed to load");
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [statusFilter]);
 
   if (loading) return <PageSkeleton />;
@@ -60,7 +71,13 @@ export default function RecruitingPage() {
           <button
             key={filter.value}
             type="button"
-            onClick={() => setStatusFilter(filter.value)}
+            onClick={() => {
+              if (filter.value !== statusFilter) {
+                setLoading(true);
+                setError(null);
+                setStatusFilter(filter.value);
+              }
+            }}
             className={cn(
               "rounded-full px-3 py-1 text-sm font-medium transition-colors",
               statusFilter === filter.value
@@ -73,7 +90,13 @@ export default function RecruitingPage() {
         ))}
       </div>
 
-      <ApplicantTable applicants={applicants} />
+      {error ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      ) : (
+        <ApplicantTable applicants={applicants} />
+      )}
     </BlurFadeStack>
   );
 }
