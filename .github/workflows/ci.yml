@@ -11,7 +11,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A newer PR run replaces the old one. Runs on main are never cancelled, so no scan is skipped.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -28,6 +29,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: "false"
+      # The action reads only the first 30 commits of a PR, and none of a merge's commits on push.
+      - name: Scan every commit in the PR
+        if: github.event_name == 'pull_request'
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: gitleaks detect --redact -v --exit-code=2 --log-opts="$RANGE"
+      - name: Scan every pushed commit
+        if: github.event_name == 'push'
+        env:
+          RANGE: ${{ github.event.before }}..${{ github.sha }}
+        run: gitleaks detect --redact -v --exit-code=2 --log-opts="$RANGE"
 
   check:
     name: check
