@@ -61,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- runs after hydration on purpose; see the SSR note on the useState above
     void refresh();
   }, [refresh]);
 
