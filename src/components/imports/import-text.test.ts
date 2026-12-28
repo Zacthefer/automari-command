@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { doneText, importLabels } from "./import-text";
 import { makePreview } from "./test-fixtures";
+import { FIELD_LABELS } from "@/types/imports";
 
 describe("import-text", () => {
   it("importLabels covers no skips, some skips, all skipped, singular and drivers", () => {
@@ -26,5 +27,24 @@ describe("fuel import wording", () => {
     expect(doneText("fuel", 1, 0)).toBe("1 fuel purchase added ✓");
     expect(doneText("fuel", 0, 0)).toBe("These purchases were already imported ✓");
     expect(doneText("trucks", 0, 0)).toBe("Your fleet is already up to date ✓");
+  });
+});
+
+describe("expenses import wording", () => {
+  it("names expenses and says when everything was already imported", () => {
+    const counts = (rows_total: number) => makePreview({ counts: { rows_total, skipped: 0 } });
+    expect(importLabels(counts(42), "expenses").primary).toBe("Import 42 expenses");
+    expect(importLabels(counts(1), "expenses").primary).toBe("Import 1 expense");
+    expect(doneText("expenses", 3, 0)).toBe("3 expenses added ✓");
+    expect(doneText("expenses", 0, 0)).toBe("These expenses were already imported ✓");
+  });
+
+  it("labels every column the expenses import can report on", () => {
+    expect(FIELD_LABELS).toMatchObject({
+      category: "Category",
+      payee: "Vendor",
+      description: "Description",
+      ref_number: "Reference number",
+    });
   });
 });

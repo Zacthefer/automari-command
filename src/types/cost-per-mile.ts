@@ -63,7 +63,7 @@ export interface Expense {
   expense_date: string;
   odometer_reading: number | null;
   gallons: number | null;
-  source: "manual" | "eld_import" | "fuel_card_import";
+  source: "manual" | "eld_import" | "fuel_card_import" | "expense_import";
   external_id: string | null;
   notes: string | null;
   created_at: string;

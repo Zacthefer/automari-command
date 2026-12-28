@@ -72,10 +72,23 @@ export interface UploadCsvButtonProps {
   inputRef: RefObject<HTMLInputElement | null>;
   /** Lets the import flow return focus here when the panel closes. */
   triggerRef?: Ref<HTMLButtonElement>;
+  /** Names the upload when a page has more than one. */
+  label?: string;
+  /** Turns the button off while another import on the page is running. */
+  disabled?: boolean;
   className?: string;
 }
 
-export function UploadCsvButton({ state, onPick, onRetry, inputRef, triggerRef, className }: UploadCsvButtonProps) {
+export function UploadCsvButton({
+  state,
+  onPick,
+  onRetry,
+  inputRef,
+  triggerRef,
+  label = "Upload CSV",
+  disabled = false,
+  className,
+}: UploadCsvButtonProps) {
   const prefetched = useRef(false);
   const status = state.status;
   const checking = status === "reading" || status === "checking";
@@ -98,7 +111,7 @@ export function UploadCsvButton({ state, onPick, onRetry, inputRef, triggerRef, 
         variant="outline"
         data-state={status}
         aria-busy={checking || undefined}
-        disabled={status !== "idle"}
+        disabled={disabled || status !== "idle"}
         onClick={() => inputRef.current?.click()}
         onPointerEnter={prefetch}
         onFocus={prefetch}
@@ -118,7 +131,7 @@ export function UploadCsvButton({ state, onPick, onRetry, inputRef, triggerRef, 
         ) : (
           <span className="relative block h-5 overflow-hidden leading-5">
             <span className="block transition-transform duration-250 ease-out motion-safe:group-hover:-translate-y-full motion-safe:group-focus-visible:-translate-y-full">
-              Upload CSV
+              {label}
             </span>
             <span
               aria-hidden="true"
