@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardRange, DispatchBoard } from "@/types/dispatch";
+import type { BoardRange, DispatchBoard, DispatchLoad } from "@/types/dispatch";
 import { board, load, unreadable } from "./fixtures";
 
 const getBoard = vi.fn<(range?: BoardRange, options?: { signal?: AbortSignal }) => Promise<DispatchBoard>>();
@@ -131,6 +131,28 @@ describe("moving around", () => {
   });
 });
 
+describe("Today", () => {
+  it("opens the carrier's current day, even when the page was left open past midnight", async () => {
+    await open("zoom=day&date=2026-11-19");
+    getBoard.mockImplementation(async (range) => ({ ...(await forRange(range)), today: "2026-11-20" }));
+    fireEvent.click(button("Today"));
+    await settle();
+    expect(ranges().slice(1)).toEqual([
+      { start: "2026-11-19", end: "2026-11-19" },
+      { start: "2026-11-20", end: "2026-11-20" },
+    ]);
+    expect(url()).toBe("/dispatch?zoom=day&date=2026-11-20");
+    expect(screen.getByText("Fri, Nov 20, 2026 · Today")).toBeTruthy();
+  });
+
+  it("asks once when the day hasn't changed", async () => {
+    await open("zoom=day&date=2026-11-25");
+    fireEvent.click(button("Today"));
+    await settle();
+    expect(ranges().slice(1)).toEqual([{ start: "2026-11-19", end: "2026-11-19" }]);
+  });
+});
+
 describe("staying fresh", () => {
   it("refetches on return to the tab, never on a timer", async () => {
     vi.useFakeTimers();
@@ -177,6 +199,22 @@ describe("saving", () => {
     await settle();
     expect(getBoard).toHaveBeenCalledTimes(2);
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Load LD-88123 assigned to truck 1087.");
+  });
+
+  it("a late save doesn't pull the dispatcher back to the week they left", async () => {
+    await open();
+    let finish: (l: DispatchLoad) => void = () => {};
+    assignLoad.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    fireEvent.click(button(/^Load LD-88123/));
+    fireEvent.change(screen.getByLabelText("Truck"), { target: { value: "t2" } });
+    fireEvent.click(button("Save"));
+    fireEvent.click(button("Close"));
+    pending(); // Next week is still on its way when the save lands
+    fireEvent.click(button("Next week"));
+    await act(async () => finish(load()));
+    expect(ranges().at(-1)).toEqual({ start: "2026-11-23", end: "2026-11-29" });
+    expect(screen.getByText("Nov 23–29, 2026")).toBeTruthy();
+    expect(url()).toBe("/dispatch?zoom=week&date=2026-11-26");
   });
 
   it("still reports a failure after the form was closed", async () => {

@@ -22,6 +22,8 @@ import { DispatchApiError, getBoard } from "@/lib/api-dispatch";
 import type { DispatchBoard as Board, DispatchLoad, ScheduleBlock } from "@/types/dispatch";
 
 type SettledView = BoardView & { anchor: string };
+/** `today`: go to the carrier's current day, whatever day it was when the page loaded. */
+type WantedView = BoardView & { today?: boolean };
 interface Shown {
   board: Board;
   view: SettledView;
@@ -36,8 +38,16 @@ type OpenSheet = SheetContentKind & { key: number };
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
 
-async function fetchView({ zoom, anchor }: BoardView, signal: AbortSignal): Promise<Shown> {
-  if (anchor) return { board: await getBoard(rangeFor(zoom, anchor), { signal }), view: { zoom, anchor } };
+async function fetchView({ zoom, anchor, today }: WantedView, signal: AbortSignal): Promise<Shown> {
+  if (anchor) {
+    const board = await getBoard(rangeFor(zoom, anchor), { signal });
+    // The page was left open past midnight: the "today" we asked for has gone by
+    if (today && board.today !== anchor) {
+      const view = { zoom, anchor: board.today };
+      return { board: await getBoard(rangeFor(zoom, board.today), { signal }), view };
+    }
+    return { board, view: { zoom, anchor } };
+  }
   // Only the server knows what day it is for this carrier
   const week = await getBoard(undefined, { signal });
   const view = { zoom, anchor: week.today };
@@ -63,6 +73,8 @@ export function DispatchView() {
 
   const inFlight = useRef<AbortController | null>(null);
   const shownRef = useRef<Shown | null>(null);
+  /** The last view asked for, on screen or still loading: what a refresh fetches again. */
+  const wanted = useRef<WantedView>(firstView);
   const sheetKey = useRef(0);
   const openKey = useRef<number | null>(null);
   const refreshOnClose = useRef(false);
@@ -70,7 +82,8 @@ export function DispatchView() {
   const returnTo = useRef<string | null>(null);
 
   // Only the newest request may change the page; older ones are cancelled and ignored
-  const load = useCallback((view: BoardView) => {
+  const load = useCallback((view: WantedView) => {
+    wanted.current = view;
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -83,6 +96,7 @@ export function DispatchView() {
       (next) => {
         if (inFlight.current !== controller) return;
         shownRef.current = next;
+        wanted.current = next.view;
         setShown(next);
         setError(null);
         writeUrl(next.view);
@@ -91,7 +105,10 @@ export function DispatchView() {
       (err) => {
         if (inFlight.current !== controller || isAbort(err)) return;
         const previous = shownRef.current;
-        if (previous) writeUrl(previous.view);
+        if (previous) {
+          wanted.current = previous.view;
+          writeUrl(previous.view);
+        }
         const forbidden = err instanceof DispatchApiError && err.status === 403;
         setError({
           message: forbidden
@@ -116,10 +133,10 @@ export function DispatchView() {
 
   const refresh = useCallback(() => {
     setUpdating(true);
-    load(shownRef.current?.view ?? firstView);
-  }, [load, firstView]);
+    load(wanted.current);
+  }, [load]);
 
-  function goTo(view: SettledView) {
+  function goTo(view: SettledView & { today?: boolean }) {
     setAnnouncement("");
     setTarget(view);
     setUpdating(true);
@@ -245,7 +262,7 @@ export function DispatchView() {
             if (zoom !== view.zoom) goTo({ zoom, anchor: zoomSwitchAnchor(rangeFor(view.zoom, view.anchor), board.today) });
           }}
           onShift={(direction) => goTo({ zoom: view.zoom, anchor: shiftAnchor(view.zoom, view.anchor, direction) })}
-          onToday={() => goTo({ zoom: view.zoom, anchor: board.today })}
+          onToday={() => goTo({ zoom: view.zoom, anchor: board.today, today: true })}
         />
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
           {board.trucks.length === 0 ? (
