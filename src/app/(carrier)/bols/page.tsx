@@ -1,30 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { ErrorBanner } from "@/components/layout/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { BolTable } from "@/components/bols/bol-table";
 import { Button } from "@/components/ui/button";
-import { getBols, uploadBol } from "@/lib/api";
-import type { BOL } from "@/types";
+import { usePageData } from "@/hooks/use-page-data";
+import { uploadBol } from "@/lib/api";
+import { bolList } from "@/lib/page-data";
 import { BlurFadeStack } from "@/components/ui/blur-fade";
 
 export default function BolsPage() {
-  const [bols, setBols] = useState<BOL[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: bols, loading, error: loadError, reload } = usePageData(bolList);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  function loadBols() {
-    getBols({ limit: 50 })
-      .then(setBols)
-      .finally(() => setLoading(false));
-  }
-
-  useEffect(() => {
-    loadBols();
-  }, []);
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -35,7 +26,7 @@ export default function BolsPage() {
 
     try {
       await uploadBol(file);
-      loadBols();
+      reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
@@ -76,7 +67,13 @@ export default function BolsPage() {
           {error}
         </div>
       )}
-      <BolTable bols={bols} />
+      {loadError ? (
+        <ErrorBanner
+          message="Couldn't load your BOLs. This list may be out of date."
+          onRetry={() => reload({ showLoading: true })}
+        />
+      ) : null}
+      {bols ? <BolTable bols={bols} /> : null}
     </BlurFadeStack>
   );
 }

@@ -1,3 +1,4 @@
+import { clearPageCache } from "@/lib/page-cache";
 import type {
   Truck,
   Driver,
@@ -27,11 +28,15 @@ async function request<T>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const response = await fetch(`${API_BASE}${path}`, { ...options, headers }).finally(() => {
+    // A save can change any page, and a failed one may still have been applied
+    if (options.method && options.method !== "GET") clearPageCache();
+  });
 
   if (response.status === 401) {
     if (typeof window !== "undefined") {
       localStorage.removeItem("automari_token");
+      clearPageCache();
       window.location.href = "/login";
     }
     throw new Error("Unauthorized");

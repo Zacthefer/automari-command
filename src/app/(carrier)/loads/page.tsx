@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { LoadsTable } from "@/components/loads/loads-table";
 import { Button } from "@/components/ui/button";
-import { getLoads, uploadRateCon } from "@/lib/api";
-import type { LoadSummary } from "@/types";
+import { usePageData } from "@/hooks/use-page-data";
+import { uploadRateCon } from "@/lib/api";
+import { loadList } from "@/lib/page-data";
 import { BlurFadeStack } from "@/components/ui/blur-fade";
 
 const STATUS_TABS = [
@@ -19,51 +20,31 @@ const STATUS_TABS = [
 ] as const;
 
 export default function LoadsPage() {
-  const [loads, setLoads] = useState<LoadSummary[]>([]);
-  const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const fetchLoads = useCallback(
-    (status?: string, signal?: AbortSignal) => {
-      getLoads({ status: status || undefined, limit: 50 })
-        .then((data) => {
-          if (!signal?.aborted) setLoads(data);
-        })
-        .catch((err) => {
-          if (!signal?.aborted)
-            setError(err instanceof Error ? err.message : "Failed to load");
-        })
-        .finally(() => {
-          if (!signal?.aborted) setLoading(false);
-        });
-    },
-    []
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchLoads(statusFilter, controller.signal);
-    return () => controller.abort();
-  }, [statusFilter, fetchLoads]);
+  const source = useMemo(() => loadList(statusFilter), [statusFilter]);
+  // Switching tabs keeps the old rows up until the new ones arrive
+  const { data: loads, loading, error: loadError, reload } = usePageData(source, { keepPrevious: true });
+  const error = uploadError ?? loadError;
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setUploading(true);
-    setError(null);
+    setUploadError(null);
 
     try {
       const result = await uploadRateCon(file);
       if (result.duplicate) {
-        setError("This rate confirmation has already been uploaded.");
+        setUploadError("This rate confirmation has already been uploaded.");
       }
-      fetchLoads(statusFilter);
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setUploadError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setUploading(false);
       if (fileInputRef.current) {
@@ -72,7 +53,7 @@ export default function LoadsPage() {
     }
   }
 
-  if (loading && loads.length === 0) return <PageSkeleton />;
+  if (loading) return <PageSkeleton />;
 
   return (
     <BlurFadeStack className="space-y-6">
@@ -120,7 +101,7 @@ export default function LoadsPage() {
         </div>
       )}
 
-      <LoadsTable loads={loads} filtered={statusFilter !== ""} />
+      <LoadsTable loads={loads ?? []} filtered={statusFilter !== ""} />
     </BlurFadeStack>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentType, type SVGProps } from "react";
+import { useRef, useState, type ComponentType, type SVGProps } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { openCarrierBillingPortal } from "@/lib/billing";
+import { warmPage } from "@/lib/page-data";
 import { isTestSectionEnabled } from "@/lib/test-section";
 import { canSeeIntegrations } from "@/lib/integrations-access";
 import { BrandMark } from "@/components/layout/brand-mark";
@@ -42,6 +43,9 @@ import {
 
 type NavItem = { label: string; href: string; icon: LucideIcon | ComponentType<SVGProps<SVGSVGElement>> };
 type NavGroup = { label: string; items: NavItem[] };
+
+// Long enough to skip links the mouse only passes over
+const HOVER_MS = 80;
 
 // Decorative in the nav: the link text already says "Loads"
 function LoadsIcon(props: SVGProps<SVGSVGElement>) {
@@ -112,6 +116,18 @@ export function Sidebar() {
   const showIntegrations = canSeeIntegrations(user);
   const groups = isAdmin ? adminNav(showIntegrations) : carrierNav(showIntegrations);
 
+  // Start a page's data early: after a short hover, or as soon as a finger touches the link
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const stopHover = () => window.clearTimeout(hoverTimer.current);
+  const startHover = (href: string) => {
+    stopHover();
+    if (href !== pathname) hoverTimer.current = window.setTimeout(() => warmPage(href, isAdmin), HOVER_MS);
+  };
+  const startTouch = (href: string) => {
+    stopHover();
+    if (href !== pathname) warmPage(href, isAdmin);
+  };
+
   async function handleBilling() {
     setBillingError(null);
     setBillingLoading(true);
@@ -149,7 +165,15 @@ export function Sidebar() {
                       <SidebarMenuButton
                         isActive={isActive}
                         tooltip={item.label}
-                        render={<Link href={item.href} onClick={closeMobile} />}
+                        render={
+                          <Link
+                            href={item.href}
+                            onClick={closeMobile}
+                            onPointerEnter={() => startHover(item.href)}
+                            onPointerLeave={stopHover}
+                            onPointerDown={() => startTouch(item.href)}
+                          />
+                        }
                         className="h-9 text-[var(--sidebar-subtle)] hover:text-white data-active:sidebar-item-active data-active:bg-transparent data-active:text-white [&[data-active]>svg]:text-[var(--brand-cyan)]"
                       >
                         <item.icon />

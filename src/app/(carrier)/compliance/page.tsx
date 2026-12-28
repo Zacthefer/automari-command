@@ -1,25 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
+import { ErrorBanner } from "@/components/layout/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { ComplianceTable } from "@/components/compliance/compliance-table";
 import { Button } from "@/components/ui/button";
-import { getComplianceDocuments } from "@/lib/api";
-import type { ComplianceDocument } from "@/types";
+import { usePageData } from "@/hooks/use-page-data";
+import { complianceList } from "@/lib/page-data";
 import { BlurFadeStack } from "@/components/ui/blur-fade";
 
 export default function CompliancePage() {
-  const [documents, setDocuments] = useState<ComplianceDocument[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    getComplianceDocuments({ limit: 50 })
-      .then(setDocuments)
-      .finally(() => setLoading(false));
-  }, []);
+  const { data: documents, loading, error, reload } = usePageData(complianceList);
 
   if (loading) return <PageSkeleton />;
 
@@ -37,7 +30,13 @@ export default function CompliancePage() {
           </Link>
         }
       />
-      <ComplianceTable documents={documents} />
+      {error ? (
+        <ErrorBanner
+          message="Couldn't load your documents. This list may be out of date."
+          onRetry={() => reload({ showLoading: true })}
+        />
+      ) : null}
+      {documents ? <ComplianceTable documents={documents} /> : null}
     </BlurFadeStack>
   );
 }

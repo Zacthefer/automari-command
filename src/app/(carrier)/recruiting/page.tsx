@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { ApplicantTable } from "@/components/recruiting/applicant-table";
 import { Button } from "@/components/ui/button";
-import { getApplicants } from "@/lib/api";
-import type { Applicant, ApplicantStatus } from "@/types";
+import { usePageData } from "@/hooks/use-page-data";
+import { applicantList } from "@/lib/page-data";
+import type { ApplicantStatus } from "@/types";
 import { cn } from "@/lib/utils";
 import { BlurFadeStack } from "@/components/ui/blur-fade";
 
@@ -22,32 +23,12 @@ const statusFilters: { value: ApplicantStatus | "all"; label: string }[] = [
 ];
 
 export default function RecruitingPage() {
-  const [applicants, setApplicants] = useState<Applicant[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ApplicantStatus | "all">(
     "all"
   );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    getApplicants({
-      limit: 50,
-      status: statusFilter === "all" ? undefined : statusFilter,
-    })
-      .then((data) => {
-        if (!signal.aborted) setApplicants(data);
-      })
-      .catch((err) => {
-        if (!signal.aborted)
-          setError(err instanceof Error ? err.message : "Failed to load");
-      })
-      .finally(() => {
-        if (!signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [statusFilter]);
+  const source = useMemo(() => applicantList(statusFilter), [statusFilter]);
+  const { data: applicants, loading, error } = usePageData(source);
 
   if (loading) return <PageSkeleton />;
 
@@ -71,13 +52,7 @@ export default function RecruitingPage() {
           <button
             key={filter.value}
             type="button"
-            onClick={() => {
-              if (filter.value !== statusFilter) {
-                setLoading(true);
-                setError(null);
-                setStatusFilter(filter.value);
-              }
-            }}
+            onClick={() => setStatusFilter(filter.value)}
             className={cn(
               "rounded-full px-3 py-1 text-sm font-medium transition-colors",
               statusFilter === filter.value
@@ -94,9 +69,8 @@ export default function RecruitingPage() {
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
-      ) : (
-        <ApplicantTable applicants={applicants} />
-      )}
+      ) : null}
+      {applicants ? <ApplicantTable applicants={applicants} /> : null}
     </BlurFadeStack>
   );
 }
