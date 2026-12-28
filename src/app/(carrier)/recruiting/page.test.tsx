@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearPageCache, FRESH_MS } from "@/lib/page-cache";
 import type { Applicant } from "@/types";
 
 const getApplicants = vi.fn();
@@ -70,6 +71,26 @@ describe("RecruitingPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hired" }));
     expect(await screen.findByText("Robin Example")).toBeTruthy();
     expect(screen.queryByText("Request failed with status 500")).toBeNull();
+  });
+
+  it("coming back with a failed refresh keeps the last list next to the error", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("automari_token", "tok");
+    try {
+      getApplicants.mockResolvedValueOnce([applicant("a1", "Pat Example")]);
+      const first = render(<RecruitingPage />);
+      expect(await screen.findByText("Pat Example")).toBeTruthy();
+      first.unmount();
+      vi.advanceTimersByTime(FRESH_MS);
+      getApplicants.mockRejectedValueOnce(new Error("offline"));
+      render(<RecruitingPage />);
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(screen.getByText("Pat Example")).toBeTruthy();
+    } finally {
+      clearPageCache();
+      localStorage.clear();
+      vi.useRealTimers();
+    }
   });
 
   it("unmounting while a load is pending, then resolving, does not throw or update state", async () => {

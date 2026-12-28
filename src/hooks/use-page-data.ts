@@ -44,7 +44,8 @@ export function usePageData<T>(source: PageSource<T> | null, { keepPrevious = fa
 
   /** Asks the server again. With `showLoading`, the page goes back to its loading state meanwhile. */
   const reload = useCallback(({ showLoading = false } = {}) => {
-    if (showLoading) setState((s) => ({ ...s, loading: true }));
+    // Without a source nothing would ever finish loading
+    if (showLoading) setState((s) => ({ ...s, loading: s.source !== null }));
     setAttempt((n) => n + 1);
   }, []);
 
