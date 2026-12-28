@@ -49,6 +49,28 @@ const categoryStyles: Record<string, string> = {
   other: "bg-slate-100 text-slate-500 hover:bg-slate-100",
 };
 
+const sourceLabels: Record<Expense["source"], string> = {
+  manual: "Manual",
+  fuel_card_import: "Fuel Card",
+  expense_import: "Spreadsheet",
+  eld_import: "ELD",
+};
+
+// Imports save the file's date as UTC, so it is shown in UTC: local time would move
+// "Oct 1" to "Sep 30" anywhere west of it. Other dates are real moments, shown locally.
+const importedDate = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function formatExpenseDate({ source, expense_date }: Expense): string {
+  const date = new Date(expense_date);
+  const imported = source === "fuel_card_import" || source === "expense_import";
+  return imported ? importedDate.format(date) : format(date, "MMM d, yyyy");
+}
+
 function formatCurrency(amount: number): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -74,7 +96,8 @@ export default function ExpensesPage() {
   );
 
   const { highlight, onImported } = useImportHighlight(load);
-  const importer = useCsvImport("fuel", { onImported });
+  const fuelImport = useCsvImport("fuel", { onImported });
+  const expensesImport = useCsvImport("expenses", { onImported });
 
   useEffect(() => {
     void load();
@@ -82,15 +105,30 @@ export default function ExpensesPage() {
 
   if (loading) return <PageSkeleton />;
 
-  const uploadButton = (className?: string) => (
-    <UploadCsvButton
-      state={importer.state}
-      onPick={(file) => void importer.pick(file)}
-      onRetry={importer.retry}
-      inputRef={importer.inputRef}
-      triggerRef={importer.triggerRef}
-      className={className}
-    />
+  // One import at a time: while either runs, the other button is off
+  const uploadButtons = (className?: string) => (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
+      <UploadCsvButton
+        label="Upload fuel card"
+        state={fuelImport.state}
+        onPick={(file) => void fuelImport.pick(file)}
+        onRetry={fuelImport.retry}
+        inputRef={fuelImport.inputRef}
+        triggerRef={fuelImport.triggerRef}
+        disabled={expensesImport.state.status !== "idle"}
+        className={className}
+      />
+      <UploadCsvButton
+        label="Upload expenses"
+        state={expensesImport.state}
+        onPick={(file) => void expensesImport.pick(file)}
+        onRetry={expensesImport.retry}
+        inputRef={expensesImport.inputRef}
+        triggerRef={expensesImport.triggerRef}
+        disabled={fuelImport.state.status !== "idle"}
+        className={className}
+      />
+    </div>
   );
 
   return (
@@ -105,8 +143,8 @@ export default function ExpensesPage() {
         <div className="flex-1">
           <PageHeader
             title="Expenses"
-            description="All logged expenses across the fleet. Upload a fuel card export to add fuel purchases."
-            action={!loadFailed && expenses.length > 0 ? uploadButton() : undefined}
+            description="All logged expenses across the fleet. Fuel has its own upload."
+            action={!loadFailed && expenses.length > 0 ? uploadButtons() : undefined}
           />
         </div>
       </div>
@@ -123,10 +161,10 @@ export default function ExpensesPage() {
         <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card py-16 shadow-[var(--shadow-elevated-1)]">
           <p className="text-sm text-subtle-foreground">No expenses found</p>
           <p className="mt-1 max-w-md text-center text-xs text-subtle-foreground">
-            Upload a fuel card export (Motive, EFS or your own spreadsheet). We&apos;ll show you every
-            purchase and which truck it belongs to before anything is saved.
+            Upload a fuel card export (Motive, EFS or your own spreadsheet), or a spreadsheet of other costs
+            like repairs, tires, tolls and insurance. You&apos;ll review every row before anything is saved.
           </p>
-          <div className="mt-5">{uploadButton("items-center text-center")}</div>
+          <div className="mt-5">{uploadButtons("items-center text-center")}</div>
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-elevated-1)]">
@@ -160,7 +198,7 @@ export default function ExpensesPage() {
                   className={cn("group h-11 border-slate-100", highlight.has(expense.id) && "import-row-glow")}
                 >
                   <TableCell className="text-[13px] text-foreground tabular-nums">
-                    {format(new Date(expense.expense_date), "MMM d, yyyy")}
+                    {formatExpenseDate(expense)}
                   </TableCell>
                   <TableCell>
                     <Badge
@@ -180,11 +218,7 @@ export default function ExpensesPage() {
                     {expense.description || "—"}
                   </TableCell>
                   <TableCell className="text-xs text-subtle-foreground">
-                    {expense.source === "manual"
-                      ? "Manual"
-                      : expense.source === "fuel_card_import"
-                        ? "Fuel Card"
-                        : "ELD"}
+                    {sourceLabels[expense.source] ?? expense.source}
                   </TableCell>
                 </TableRow>
               ))}
@@ -192,7 +226,8 @@ export default function ExpensesPage() {
           </Table>
         </div>
       )}
-      {importer.panelOpen ? <LazyImportSheet importer={importer} /> : null}
+      {fuelImport.panelOpen ? <LazyImportSheet importer={fuelImport} /> : null}
+      {expensesImport.panelOpen ? <LazyImportSheet importer={expensesImport} /> : null}
     </BlurFadeStack>
   );
 }

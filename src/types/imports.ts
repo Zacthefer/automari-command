@@ -1,6 +1,6 @@
 // Mirrors automari-freight app/modules/imports/schemas.py (branch feature/csv-import). Update both together.
 
-export type ImportEntity = "trucks" | "drivers" | "fuel";
+export type ImportEntity = "trucks" | "drivers" | "fuel" | "expenses";
 export type ImportSeverity = "error" | "warning";
 export type ImportRowAction = "create" | "fill" | "unchanged" | "skip_error";
 export type ImportResponseStatus = "previewed" | "committed";
@@ -97,12 +97,17 @@ export const FIELD_LABELS: Record<string, string> = {
   vendor: "Station",
   odometer: "Odometer",
   reference: "Transaction ID",
+  category: "Category",
+  payee: "Vendor",
+  description: "Description",
+  ref_number: "Reference number",
 };
 
 export const ENTITY_NOUN = {
   trucks: ["truck", "trucks"],
   drivers: ["driver", "drivers"],
   fuel: ["fuel purchase", "fuel purchases"],
+  expenses: ["expense", "expenses"],
 } as const;
 
 // Shown when the server gives no usable text (Q6b). Here, not in api-imports, so the page

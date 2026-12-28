@@ -57,6 +57,16 @@ describe("UploadCsvButton", () => {
     expect(button).toBeTruthy();
   });
 
+  it("takes its own label and can be turned off by the page", () => {
+    const props = { state: { status: "idle" } as const, onPick: vi.fn(), onRetry: vi.fn(), inputRef: createRef<HTMLInputElement>() };
+    const { rerender } = render(<UploadCsvButton {...props} label="Upload expenses" />);
+    const button = () => screen.getByRole("button", { name: "Upload expenses" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+    expect(screen.queryByText("Upload CSV")).toBeNull();
+    rerender(<UploadCsvButton {...props} label="Upload expenses" disabled />);
+    expect(button().disabled).toBe(true);
+  });
+
   it("opens the hidden CSV input on click", () => {
     const { container } = render(<Harness />);
     const input = fileInput(container);
