@@ -1,4 +1,5 @@
 import { clearToken, getToken } from "@/lib/api";
+import { clearPageCache } from "@/lib/page-cache";
 import {
   BUG_PATH_CODES,
   GENERIC_TEXT,
@@ -125,6 +126,7 @@ async function postImport(
       throw lost();
     }
   } finally {
+    clearPageCache();
     window.clearTimeout(timer);
     signal?.removeEventListener("abort", followCaller);
   }

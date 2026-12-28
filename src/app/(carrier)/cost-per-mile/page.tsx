@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import { ErrorBanner } from "@/components/layout/error-banner";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
@@ -15,8 +14,8 @@ import {
 } from "@/components/icons/brand-marks";
 import { CpmBarChart } from "@/components/cost-per-mile/cpm-bar-chart";
 import { ExpenseDonutChart } from "@/components/cost-per-mile/expense-donut-chart";
-import { getFleetOverview, getCpmSummary } from "@/lib/api-cpm";
-import type { FleetOverview, CpmSummaryResponse } from "@/types/cost-per-mile";
+import { usePageData } from "@/hooks/use-page-data";
+import { costPerMile } from "@/lib/page-data";
 import { BlurFadeStack } from "@/components/ui/blur-fade";
 
 function formatCurrency(amount: number): string {
@@ -57,29 +56,8 @@ function formatNumber(n: number): string {
 }
 
 export default function CostPerMilePage() {
-  const [overview, setOverview] = useState<FleetOverview | null>(null);
-  const [truckSummary, setTruckSummary] =
-    useState<CpmSummaryResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
-
-  const load = useCallback(
-    () =>
-      Promise.all([getFleetOverview(), getCpmSummary({ group_by: "truck" })])
-        .then(([ov, ts]) => {
-          setOverview(ov);
-          setTruckSummary(ts);
-          setLoadFailed(false);
-        })
-        // The api client only handles 401 (sign-in); anything else must not look like a fleet with no costs
-        .catch(() => setLoadFailed(true))
-        .finally(() => setLoading(false)),
-    []
-  );
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const { data, loading, error, reload } = usePageData(costPerMile);
+  const { overview, truckSummary } = data ?? {};
 
   if (loading) return <PageSkeleton />;
 
@@ -90,13 +68,10 @@ export default function CostPerMilePage() {
         description="Fleet-wide cost analytics and expense tracking."
       />
 
-      {loadFailed ? (
+      {error ? (
         <ErrorBanner
           message="Couldn't load cost per mile. These numbers may be incomplete."
-          onRetry={() => {
-            setLoading(true);
-            void load();
-          }}
+          onRetry={() => reload({ showLoading: true })}
         />
       ) : null}
 

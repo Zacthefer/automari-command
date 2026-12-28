@@ -1,3 +1,5 @@
+import { clearPageCache } from "@/lib/page-cache";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 class ApiError extends Error {
@@ -35,10 +37,12 @@ function getToken(): string | null {
 
 function setToken(token: string): void {
   localStorage.setItem("automari_token", token);
+  clearPageCache();
 }
 
 function clearToken(): void {
   localStorage.removeItem("automari_token");
+  clearPageCache();
   if (typeof window !== "undefined") {
     sessionStorage.removeItem("automari_user");
   }
@@ -93,6 +97,9 @@ async function request<T>(
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
+  }).finally(() => {
+    // A save can change any page, and a failed one may still have been applied
+    if (options.method && options.method !== "GET") clearPageCache();
   });
 
   if (response.status === 401) {
@@ -194,7 +201,7 @@ export async function uploadBol(file: File): Promise<import("@/types").BOL> {
     method: "POST",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
-  });
+  }).finally(clearPageCache);
 
   if (response.status === 401) {
     clearToken();
@@ -481,7 +488,7 @@ export async function uploadRateCon(file: File): Promise<{
     method: "POST",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
-  });
+  }).finally(clearPageCache);
 
   if (response.status === 401) {
     clearToken();

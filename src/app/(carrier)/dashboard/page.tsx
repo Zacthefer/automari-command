@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   FileText,
@@ -18,13 +18,9 @@ import { ReceivablesCard } from "@/components/dashboard/receivables-card";
 import { ComplianceCard } from "@/components/dashboard/compliance-card";
 import { BolTable } from "@/components/bols/bol-table";
 import { useAuth } from "@/lib/auth";
-import {
-  getDashboardStats,
-  getAdminStats,
-  getBols,
-  getMyBillingStatus,
-} from "@/lib/api";
-import type { DashboardStats, AdminStats, BOL } from "@/types";
+import { usePageData } from "@/hooks/use-page-data";
+import { getMyBillingStatus } from "@/lib/api";
+import * as pageData from "@/lib/page-data";
 import { BlurFadeStack } from "@/components/ui/blur-fade";
 
 function formatCurrency(amount: number): string {
@@ -38,41 +34,30 @@ function formatCurrency(amount: number): string {
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const [carrierStats, setCarrierStats] = useState<DashboardStats | null>(null);
-  const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
-  const [recentBols, setRecentBols] = useState<BOL[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [pastDue, setPastDue] = useState(false);
   const [billingError, setBillingError] = useState<string | null>(null);
 
   const isAdmin = user?.role === "admin";
 
-  const load = useCallback(
-    () =>
-      Promise.all([
-        getBols({ limit: 5 }),
-        isAdmin ? getAdminStats().then(setAdminStats) : getDashboardStats().then(setCarrierStats),
-      ])
-        .then(([bols]) => {
-          setRecentBols(bols);
-          setLoadFailed(false);
-          if (!isAdmin) {
-            // Optional banner: billing may not be configured yet, so failures are ignored
-            getMyBillingStatus()
-              .then((b) => setPastDue(b.subscription_status === "past_due"))
-              .catch(() => {});
-          }
-        })
-        // The api client only handles 401 (sign-in); anything else must not look like an empty dashboard
-        .catch(() => setLoadFailed(true))
-        .finally(() => setLoading(false)),
-    [isAdmin]
-  );
+  const carrier = usePageData(isAdmin ? null : pageData.carrierStats);
+  const admin = usePageData(isAdmin ? pageData.adminStats : null);
+  const bols = usePageData(pageData.recentBols);
+  const carrierStats = carrier.data;
+  const adminStats = admin.data;
+  const loading = carrier.loading || admin.loading || bols.loading;
+  const loadFailed = Boolean(carrier.error || admin.error || bols.error);
+
+  function retry() {
+    for (const part of [carrier, admin, bols]) part.reload({ showLoading: true });
+  }
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (isAdmin) return;
+    // Optional banner: billing may not be configured yet, so failures are ignored
+    getMyBillingStatus()
+      .then((b) => setPastDue(b.subscription_status === "past_due"))
+      .catch(() => {});
+  }, [isAdmin]);
 
   if (loading) return <PageSkeleton />;
 
@@ -90,10 +75,7 @@ export default function DashboardPage() {
       {loadFailed ? (
         <ErrorBanner
           message="Couldn't load your dashboard. These numbers may be incomplete."
-          onRetry={() => {
-            setLoading(true);
-            void load();
-          }}
+          onRetry={retry}
         />
       ) : null}
 
@@ -241,7 +223,7 @@ export default function DashboardPage() {
             View all
           </Link>
         </div>
-        <BolTable bols={recentBols} />
+        <BolTable bols={bols.data ?? []} />
       </div>
     </BlurFadeStack>
   );
