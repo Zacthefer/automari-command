@@ -97,6 +97,30 @@ describe("ExpensesPage uploads", () => {
     expect(String(fetchMock.mock.calls[0][0])).toMatch(new RegExp(`/api/imports/${entity}$`));
     expect(button(other).disabled).toBe(true);
   });
+
+  it("turns Try again off while the other upload runs", async () => {
+    stubReducedMotion(false);
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockImplementation(hangingFetch());
+    vi.stubGlobal("fetch", fetchMock);
+    getExpenses.mockResolvedValue([expense("a")]);
+    render(<ExpensesPage />);
+    await screen.findByText("Vendor a");
+    const pick = (name: string) =>
+      act(async () => {
+        const input = button(name).parentElement!.querySelector('input[type="file"]')!;
+        fireEvent.change(input, { target: { files: [csvFile("Date,Amount\n10/01/2026,5\n")] } });
+      });
+
+    await pick("Upload fuel card");
+    await screen.findByRole("button", { name: "Try again" });
+    expect(button("Try again").disabled).toBe(false);
+
+    await pick("Upload expenses");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(button("Try again").disabled).toBe(true);
+    fireEvent.click(button("Try again"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("ExpensesPage rows", () => {

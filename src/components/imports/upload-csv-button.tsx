@@ -164,7 +164,7 @@ export function UploadCsvButton({
           <p className="font-medium text-destructive">{state.error.message}</p>
           {state.error.fixHint ? <p className="mt-0.5 text-muted-foreground">{state.error.fixHint}</p> : null}
           {state.retry ? (
-            <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onRetry}>
+            <Button type="button" variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onRetry}>
               Try again
             </Button>
           ) : null}
