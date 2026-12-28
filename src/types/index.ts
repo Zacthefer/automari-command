@@ -175,7 +175,7 @@ export interface RecruitingSummary {
 
 // ── Loads / Rate Cons ────────────────────────────────
 
-export type LoadStatus = "needs_review" | "booked" | "delivered" | "invoiced" | "paid";
+export type LoadStatus = "needs_review" | "booked" | "assigned" | "in_transit" | "delivered" | "invoiced" | "paid";
 export type RateConStatus = "approved" | "review" | "superseded" | "rejected" | "failed";
 export type PaymentStatus = "not_ready" | "ready_to_submit" | "submitted" | "processing" | "paid" | "action_required";
 export type PaymentPath = "direct" | "quickpay" | "factoring";

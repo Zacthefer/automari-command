@@ -41,6 +41,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   expenses: "Expenses",
   integrations: "Integrations",
   "trucks-live": "Trucks Live",
+  dispatch: "Dispatch",
   new: "New",
 };
 

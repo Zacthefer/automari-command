@@ -14,6 +14,8 @@ const STATUS_TABS = [
   { label: "All", value: "" },
   { label: "Needs Review", value: "needs_review" },
   { label: "Booked", value: "booked" },
+  { label: "Assigned", value: "assigned" },
+  { label: "In Transit", value: "in_transit" },
   { label: "Delivered", value: "delivered" },
   { label: "Invoiced", value: "invoiced" },
   { label: "Paid", value: "paid" },
@@ -79,7 +81,7 @@ export default function LoadsPage() {
         }
       />
 
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         {STATUS_TABS.map((tab) => (
           <button
             key={tab.value}

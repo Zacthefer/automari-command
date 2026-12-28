@@ -10,6 +10,14 @@ const statusConfig: Record<LoadStatus, { label: string; className: string }> = {
     label: "Booked",
     className: "bg-[var(--brand-cyan-dim)] text-[var(--brand-link)] hover:bg-[var(--brand-cyan-dim)]",
   },
+  assigned: {
+    label: "Assigned",
+    className: "bg-sky-50 text-sky-700 hover:bg-sky-50",
+  },
+  in_transit: {
+    label: "In Transit",
+    className: "bg-indigo-50 text-indigo-700 hover:bg-indigo-50",
+  },
   delivered: {
     label: "Delivered",
     className: "bg-violet-50 text-violet-700 hover:bg-violet-50",

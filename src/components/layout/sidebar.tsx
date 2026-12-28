@@ -17,6 +17,7 @@ import {
   CreditCard,
   Cable,
   MapPin,
+  CalendarRange,
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -55,6 +56,7 @@ function LoadsIcon(props: SVGProps<SVGSVGElement>) {
 const operations: NavGroup = {
   label: "Operations",
   items: [
+    { label: "Dispatch", href: "/dispatch", icon: CalendarRange },
     { label: "Loads", href: "/loads", icon: LoadsIcon },
     { label: "BOLs", href: "/bols", icon: FileText },
     { label: "Compliance", href: "/compliance", icon: ShieldCheck },
