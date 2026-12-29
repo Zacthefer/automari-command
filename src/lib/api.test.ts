@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@/types";
-import { cacheUser, getBolImageUrl, getCachedUser } from "./api";
+import { cacheUser, getBolImageUrl, getCachedUser, rejectRateCon, reviewRateCon } from "./api";
 
 const fetchMock = vi.fn();
 const tokenFor = (sub: string) => `header.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.signature`;
@@ -47,5 +47,23 @@ describe("cached user", () => {
       localStorage.setItem("automari_token", unreadable);
       expect(getCachedUser()).toBeNull();
     }
+  });
+});
+
+describe("rate con decisions", () => {
+  const sent = () => JSON.parse((fetchMock.mock.lastCall as [string, RequestInit])[1].body as string);
+  beforeEach(() => fetchMock.mockImplementation(async () => new Response("{}")));
+
+  it("leaves out expected_updated_at when there is none", async () => {
+    await reviewRateCon("r1", { approve: true, expected_updated_at: undefined });
+    expect(sent()).toEqual({ approve: true });
+
+    await rejectRateCon("r1", undefined, undefined);
+    expect(sent()).toEqual({});
+  });
+
+  it("sends expected_updated_at with a rejection exactly as given", async () => {
+    await rejectRateCon("r1", undefined, "2026-12-29T01:44:16.011266-05:00");
+    expect(sent()).toEqual({ expected_updated_at: "2026-12-29T01:44:16.011266-05:00" });
   });
 });
