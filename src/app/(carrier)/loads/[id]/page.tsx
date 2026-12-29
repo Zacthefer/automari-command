@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { format } from "date-fns";
 import {
@@ -33,6 +33,7 @@ import {
   submitForPayment,
   updatePaymentStatus,
   downloadRateConFile,
+  ApiError,
 } from "@/lib/api";
 import type {
   LoadDetail,
@@ -90,6 +91,24 @@ function Field({
         {label}
       </p>
       <p className="mt-0.5 text-sm text-foreground">{value || "—"}</p>
+    </div>
+  );
+}
+
+/** Why an approve or reject was refused. Takes focus: the button that was pressed may be far away or gone. */
+function ConflictAlert({ message }: { message: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      role="alert"
+      tabIndex={-1}
+      className="scroll-mt-24 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+    >
+      {message}
     </div>
   );
 }
@@ -154,12 +173,14 @@ function RateConCard({
   onApprove,
   onReject,
   loading,
+  conflict,
 }: {
   rc: RateConfirmation;
   isCurrent: boolean;
-  onApprove: (id: string) => void;
-  onReject: (id: string) => void;
+  onApprove: (rc: RateConfirmation) => void;
+  onReject: (rc: RateConfirmation) => void;
   loading: boolean;
+  conflict: string | null;
 }) {
   const [expanded, setExpanded] = useState(isCurrent);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -203,6 +224,12 @@ function RateConCard({
           <ChevronDown className="h-4 w-4 text-muted-foreground" />
         )}
       </button>
+
+      {conflict && (
+        <div className="mt-3">
+          <ConflictAlert message={conflict} />
+        </div>
+      )}
 
       {expanded && (
         <div className="mt-3 space-y-3">
@@ -305,7 +332,7 @@ function RateConCard({
             <div className="flex gap-2 pt-1">
               <Button
                 size="sm"
-                onClick={() => onApprove(rc.id)}
+                onClick={() => onApprove(rc)}
                 disabled={loading}
               >
                 <CheckCircle className="mr-1 h-3 w-3" />
@@ -314,7 +341,7 @@ function RateConCard({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => onReject(rc.id)}
+                onClick={() => onReject(rc)}
                 disabled={loading}
               >
                 Reject
@@ -333,6 +360,7 @@ export default function LoadDetailPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ rcId: string; message: string } | null>(null);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
   const [submitPath, setSubmitPath] = useState<PaymentPath>("direct");
   const [submitRef, setSubmitRef] = useState("");
@@ -356,35 +384,47 @@ export default function LoadDetailPage() {
     fetchLoad();
   }, [fetchLoad]);
 
-  async function handleApproveRateCon(rcId: string) {
+  /** Approve or reject. A 409 means it was refused: show the latest details and let the person decide again. */
+  async function decideRateCon(rcId: string, send: () => Promise<unknown>, failure: string) {
     setActionLoading(true);
     setError(null);
+    setConflict(null);
     try {
-      await reviewRateCon(rcId, { approve: true });
+      await send();
       fetchLoad();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to approve");
+      if (err instanceof ApiError && err.status === 409) {
+        let message = err.message;
+        try {
+          setLoad(await getLoad(params.id as string));
+        } catch {
+          message += " Couldn't load the latest details. Reload the page.";
+        }
+        setConflict({ rcId, message });
+      } else {
+        setError(err instanceof Error ? err.message : failure);
+      }
     } finally {
       setActionLoading(false);
     }
   }
 
-  async function handleRejectRateCon(rcId: string) {
-    setActionLoading(true);
-    setError(null);
-    try {
-      await rejectRateCon(rcId);
-      fetchLoad();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reject");
-    } finally {
-      setActionLoading(false);
-    }
+  function handleApproveRateCon(rc: RateConfirmation) {
+    decideRateCon(
+      rc.id,
+      () => reviewRateCon(rc.id, { approve: true, expected_updated_at: rc.updated_at }),
+      "Failed to approve"
+    );
+  }
+
+  function handleRejectRateCon(rc: RateConfirmation) {
+    decideRateCon(rc.id, () => rejectRateCon(rc.id, undefined, rc.updated_at), "Failed to reject");
   }
 
   async function handleSubmitPayment() {
     if (!load) return;
     setError(null);
+    setConflict(null);
     const updated = await submitForPayment(load.id, {
       path: submitPath,
       external_reference: submitRef || undefined,
@@ -398,6 +438,7 @@ export default function LoadDetailPage() {
     if (!load) return;
     setActionLoading(true);
     setError(null);
+    setConflict(null);
     try {
       const updated = await updatePaymentStatus(load.id, {
         status: paymentStatusValue,
@@ -433,6 +474,9 @@ export default function LoadDetailPage() {
   const currentRc = load.rate_confirmations.find(
     (rc) => rc.status === "approved"
   );
+  // The other person may have moved the rate con to another load: then there's no card to say it in
+  const conflictRcGone =
+    conflict && !load.rate_confirmations.some((rc) => rc.id === conflict.rcId);
 
   return (
     <BlurFadeStack className="space-y-6">
@@ -481,6 +525,7 @@ export default function LoadDetailPage() {
           {error}
         </div>
       )}
+      {conflictRcGone && <ConflictAlert message={conflict.message} />}
 
       {/* Pipeline */}
       {load.pipeline.length > 0 && (
@@ -801,6 +846,7 @@ export default function LoadDetailPage() {
                     onApprove={handleApproveRateCon}
                     onReject={handleRejectRateCon}
                     loading={actionLoading}
+                    conflict={conflict?.rcId === rc.id ? conflict.message : null}
                   />
                 ))}
               </div>
