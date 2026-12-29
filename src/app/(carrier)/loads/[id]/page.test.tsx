@@ -10,6 +10,7 @@ const V1 = "2026-12-29T01:44:16.011266-05:00";
 const V2 = "2026-12-29T01:45:02.504913-05:00";
 const STALE =
   "This rate con changed after you opened it, so nothing was saved. Check the latest details before you decide.";
+const SAVED_NOT_SHOWN = "Saved, but we couldn't load the latest details. Reload the page.";
 
 function rateCon(over: Partial<RateConfirmation> = {}): RateConfirmation {
   return {
@@ -69,6 +70,9 @@ const card = (version: number) => screen.getByText(`v${version}`).closest("div.r
 
 const buttonIn = (version: number, name: string) =>
   within(card(version)).getByRole("button", { name }) as HTMLButtonElement;
+
+/** A refusal is said at once; this is when the reload behind it has ended too. */
+const reloaded = () => waitFor(() => expect(button("Approve").disabled).toBe(false));
 
 /** A reply that arrives when the test says so. */
 function held() {
@@ -138,12 +142,14 @@ describe("the reload after a save", () => {
     render(<LoadDetailPage />);
     await open();
 
+    const other = name === "Approve" ? "Reject" : "Approve";
+    const working = name === "Approve" ? "Approving…" : "Rejecting…";
     fireEvent.click(button(name));
     await waitFor(() => expect(fetches()).toBe(2));
     await settle();
 
-    expect(button("Approve").disabled).toBe(true);
-    expect(button("Reject").disabled).toBe(true);
+    expect(button(working).disabled).toBe(true);
+    expect(button(other).disabled).toBe(true);
     await reload.arrive(json(loadWith([rateCon()])));
     await waitFor(() => expect(button("Approve").disabled).toBe(false));
   });
@@ -177,18 +183,98 @@ describe("the reload after a save", () => {
     expect(within(card(2)).getAllByText("$2,000.00")).toHaveLength(2);
   });
 
-  it("gives the buttons back if it fails, with the error at the top", async () => {
+  it.each(["Approve", "Reject"])("says in the card that it was saved if it fails (%s)", async (name) => {
     serve([json(loadWith([rateCon()])), json({ error: "Something broke" }, 500)]);
+    render(<LoadDetailPage />);
+    await open();
+
+    fireEvent.click(button(name));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(SAVED_NOT_SHOWN);
+    expect(card(1).contains(alert)).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    // Pressing again would be refused with "nothing was saved", which is false
+    await settle();
+    expect(button("Approve").disabled).toBe(true);
+    expect(button("Reject").disabled).toBe(true);
+    expect(sent()).toHaveLength(1);
+    expect(screen.queryByText("Something broke")).toBeNull();
+  });
+
+  it("leaves other rate cons working, and a later reload clears the message", async () => {
+    const both = [rateCon(), rateCon({ id: "r2", version: 2 })];
+    const save = held();
+    serve(
+      [
+        json(loadWith(both)),
+        json({ error: "Something broke" }, 500),
+        json(loadWith(both.map((rc) => ({ ...rc, status: "approved" as const })))),
+      ],
+      [saved, save.reply],
+    );
+    render(<LoadDetailPage />);
+    await open(1);
+    await open(2);
+    fireEvent.click(buttonIn(1, "Approve"));
+    await screen.findByRole("alert");
+    await waitFor(() => expect(buttonIn(2, "Approve").disabled).toBe(false));
+
+    fireEvent.click(buttonIn(2, "Approve"));
+
+    // The next action doesn't clear it: the first card is still out of date
+    expect(screen.getByRole("alert").textContent).toBe(SAVED_NOT_SHOWN);
+    expect(buttonIn(1, "Approve").disabled).toBe(true);
+    await save.arrive(saved);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(sent().map((c) => c.path)).toEqual(["/api/loads/rate-cons/r1", "/api/loads/rate-cons/r2"]);
+  });
+});
+
+describe("while a decision is under way", () => {
+  it.each([
+    ["Approve", "Approving…", "Reject"],
+    ["Reject", "Rejecting…", "Approve"],
+  ])("the pressed button shows it until the reload ends (%s)", async (name, working, other) => {
+    const save = held();
+    const reload = held();
+    serve([json(loadWith([rateCon(), rateCon({ id: "r2", version: 2 })])), reload.reply], [save.reply]);
+    render(<LoadDetailPage />);
+    await open(1);
+    await open(2);
+
+    fireEvent.click(buttonIn(1, name));
+
+    expect(buttonIn(1, working).disabled).toBe(true);
+    // Only the pressed button, on only that card
+    buttonIn(1, other);
+    buttonIn(2, name);
+    await save.arrive(saved);
+    await waitFor(() => expect(fetches()).toBe(2));
+    await settle();
+    expect(buttonIn(1, working).disabled).toBe(true);
+    await reload.arrive(json(loadWith([rateCon(), rateCon({ id: "r2", version: 2 })])));
+    await waitFor(() => expect(buttonIn(1, name).disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: working })).toBeNull();
+  });
+
+  it("a refusal is said at once, even if the reload never ends", async () => {
+    const never = held();
+    serve([json(loadWith([rateCon()])), never.reply], [conflict]);
     render(<LoadDetailPage />);
     await open();
 
     fireEvent.click(button("Approve"));
 
-    const shown = await screen.findByText("Something broke");
-    expect(card(1).contains(shown)).toBe(false);
-    await waitFor(() => expect(button("Approve").disabled).toBe(false));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(within(card(1)).getAllByText("$2,400.00")).toHaveLength(2);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(STALE);
+    expect(card(1).contains(alert)).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    await settle();
+    expect(button("Approving…").disabled).toBe(true);
+    expect(button("Reject").disabled).toBe(true);
+    expect(sent()).toHaveLength(1);
   });
 });
 
@@ -253,6 +339,7 @@ describe("submit for payment next to a rate con in review", () => {
     await open();
     fireEvent.click(button("Approve"));
     await screen.findByRole("alert");
+    await reloaded();
 
     startCountdown();
 
@@ -274,13 +361,13 @@ describe("when the rate con changed after you opened it", () => {
     await waitFor(() => expect(fetches()).toBe(2));
 
     // Still waiting for the latest details: nothing to decide on yet
-    expect(button("Approve").disabled).toBe(true);
-    expect(button("Reject").disabled).toBe(true);
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })?.hasAttribute("disabled") ?? true).toBe(true);
+    expect(screen.queryByRole("button", { name: "Reject" })?.hasAttribute("disabled") ?? true).toBe(true);
 
     arrive(await json(loadWith([corrected()]))());
+    await reloaded();
 
-    const alert = await screen.findByRole("alert");
+    const alert = screen.getByRole("alert");
     expect(alert.textContent).toBe(STALE);
     expect(card(1).contains(alert)).toBe(true);
     expect(within(card(1)).getAllByText("$2,000.00")).toHaveLength(2); // header total and linehaul
@@ -297,6 +384,7 @@ describe("when the rate con changed after you opened it", () => {
     await open();
     fireEvent.click(button("Approve"));
     await screen.findByRole("alert");
+    await reloaded();
 
     fireEvent.click(button("Approve"));
 
@@ -313,6 +401,7 @@ describe("when the rate con changed after you opened it", () => {
     fireEvent.click(button("Approve"));
 
     const alert = await screen.findByRole("alert");
+    await reloaded();
     expect(alert.textContent).toBe(`${STALE} Couldn't load the latest details. Reload the page.`);
     expect(card(1).contains(alert)).toBe(true);
     expect(within(card(1)).getAllByText("$2,400.00")).toHaveLength(2);
@@ -327,9 +416,9 @@ describe("when the rate con changed after you opened it", () => {
 
     fireEvent.click(button("Approve"));
 
+    await screen.findByText("No rate confirmations yet.");
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(STALE);
-    expect(screen.getByText("No rate confirmations yet.")).toBeTruthy();
     // At the top of the page: ahead of the first card
     expect(alert.compareDocumentPosition(screen.getByText("Load Details")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(alert));
@@ -351,6 +440,7 @@ describe("when the rate con changed after you opened it", () => {
 
     fireEvent.click(button("Approve"));
     await screen.findByRole("alert");
+    await reloaded();
 
     expect(reference().value).toBe("CHK-10");
     expect(note().value).toBe("half a no");

@@ -14,6 +14,7 @@ import {
   Circle,
   ChevronDown,
   ChevronUp,
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -95,8 +96,10 @@ function Field({
   );
 }
 
-/** Why an approve or reject was refused. Takes focus: the button that was pressed may be far away or gone. */
-function ConflictAlert({ message }: { message: string }) {
+type Decision = "approve" | "reject";
+
+/** What the card alone doesn't show about an approve or reject. Takes focus: the button may be far away or gone. */
+function DecisionAlert({ message }: { message: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.focus();
@@ -173,14 +176,16 @@ function RateConCard({
   onApprove,
   onReject,
   loading,
-  conflict,
+  deciding,
+  notice,
 }: {
   rc: RateConfirmation;
   isCurrent: boolean;
   onApprove: (rc: RateConfirmation) => void;
   onReject: (rc: RateConfirmation) => void;
   loading: boolean;
-  conflict: string | null;
+  deciding: Decision | null;
+  notice: string | null;
 }) {
   const [expanded, setExpanded] = useState(isCurrent);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -225,9 +230,9 @@ function RateConCard({
         )}
       </button>
 
-      {conflict && (
+      {notice && (
         <div className="mt-3">
-          <ConflictAlert message={conflict} />
+          <DecisionAlert message={notice} />
         </div>
       )}
 
@@ -335,8 +340,12 @@ function RateConCard({
                 onClick={() => onApprove(rc)}
                 disabled={loading}
               >
-                <CheckCircle className="mr-1 h-3 w-3" />
-                Approve
+                {deciding === "approve" ? (
+                  <Loader2 className="mr-1 h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden />
+                ) : (
+                  <CheckCircle className="mr-1 h-3 w-3" />
+                )}
+                {deciding === "approve" ? "Approving…" : "Approve"}
               </Button>
               <Button
                 size="sm"
@@ -344,7 +353,10 @@ function RateConCard({
                 onClick={() => onReject(rc)}
                 disabled={loading}
               >
-                Reject
+                {deciding === "reject" && (
+                  <Loader2 className="mr-1 h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden />
+                )}
+                {deciding === "reject" ? "Rejecting…" : "Reject"}
               </Button>
             </div>
           )}
@@ -361,6 +373,9 @@ export default function LoadDetailPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{ rcId: string; message: string } | null>(null);
+  const [deciding, setDeciding] = useState<{ rcId: string; decision: Decision } | null>(null);
+  // Rate cons whose decision was saved but couldn't be shown, because the reload failed
+  const [savedUnseen, setSavedUnseen] = useState<string[]>([]);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
   const [submitPath, setSubmitPath] = useState<PaymentPath>("direct");
   const [submitRef, setSubmitRef] = useState("");
@@ -372,7 +387,7 @@ export default function LoadDetailPage() {
 
   const fetchLoad = useCallback(() => {
     if (!params.id) return;
-    return getLoad(params.id as string)
+    getLoad(params.id as string)
       .then(setLoad)
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Failed to load")
@@ -384,42 +399,51 @@ export default function LoadDetailPage() {
     fetchLoad();
   }, [fetchLoad]);
 
+  /** Load the page again after a decision. False: the old details are still shown. */
+  async function reload() {
+    try {
+      setLoad(await getLoad(params.id as string));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Approve or reject. A 409 means it was refused: show the latest details and let the person decide again. */
-  async function decideRateCon(rcId: string, send: () => Promise<unknown>, failure: string) {
+  async function decideRateCon(rcId: string, decision: Decision, send: () => Promise<unknown>) {
     setActionLoading(true);
+    setDeciding({ rcId, decision });
     setError(null);
     setConflict(null);
     try {
       await send();
       // Buttons stay off until the saved state is on screen
-      await fetchLoad();
+      if (!(await reload())) setSavedUnseen((ids) => [...ids, rcId]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        let message = err.message;
-        try {
-          setLoad(await getLoad(params.id as string));
-        } catch {
-          message += " Couldn't load the latest details. Reload the page.";
-        }
+        const { message } = err;
+        // Said before the reload, so a hung one can't hide that nothing was saved
         setConflict({ rcId, message });
+        if (!(await reload())) {
+          setConflict({ rcId, message: `${message} Couldn't load the latest details. Reload the page.` });
+        }
       } else {
-        setError(err instanceof Error ? err.message : failure);
+        setError(err instanceof Error ? err.message : `Failed to ${decision}`);
       }
     } finally {
       setActionLoading(false);
+      setDeciding(null);
     }
   }
 
   function handleApproveRateCon(rc: RateConfirmation) {
-    decideRateCon(
-      rc.id,
-      () => reviewRateCon(rc.id, { approve: true, expected_updated_at: rc.updated_at }),
-      "Failed to approve"
+    decideRateCon(rc.id, "approve", () =>
+      reviewRateCon(rc.id, { approve: true, expected_updated_at: rc.updated_at })
     );
   }
 
   function handleRejectRateCon(rc: RateConfirmation) {
-    decideRateCon(rc.id, () => rejectRateCon(rc.id, undefined, rc.updated_at), "Failed to reject");
+    decideRateCon(rc.id, "reject", () => rejectRateCon(rc.id, undefined, rc.updated_at));
   }
 
   async function handleSubmitPayment() {
@@ -525,7 +549,7 @@ export default function LoadDetailPage() {
           {error}
         </div>
       )}
-      {conflictRcGone && <ConflictAlert message={conflict.message} />}
+      {conflictRcGone && <DecisionAlert message={conflict.message} />}
 
       {/* Pipeline */}
       {load.pipeline.length > 0 && (
@@ -843,17 +867,28 @@ export default function LoadDetailPage() {
               </p>
             ) : (
               <div className="space-y-2">
-                {load.rate_confirmations.map((rc) => (
-                  <RateConCard
-                    key={rc.id}
-                    rc={rc}
-                    isCurrent={currentRc?.id === rc.id}
-                    onApprove={handleApproveRateCon}
-                    onReject={handleRejectRateCon}
-                    loading={actionLoading}
-                    conflict={conflict?.rcId === rc.id ? conflict.message : null}
-                  />
-                ))}
+                {load.rate_confirmations.map((rc) => {
+                  // Still "review" here only because the page is out of date: pressing again would be refused
+                  const outOfDate = rc.status === "review" && savedUnseen.includes(rc.id);
+                  return (
+                    <RateConCard
+                      key={rc.id}
+                      rc={rc}
+                      isCurrent={currentRc?.id === rc.id}
+                      onApprove={handleApproveRateCon}
+                      onReject={handleRejectRateCon}
+                      loading={actionLoading || outOfDate}
+                      deciding={deciding?.rcId === rc.id ? deciding.decision : null}
+                      notice={
+                        outOfDate
+                          ? "Saved, but we couldn't load the latest details. Reload the page."
+                          : conflict?.rcId === rc.id
+                            ? conflict.message
+                            : null
+                      }
+                    />
+                  );
+                })}
               </div>
             )}
           </CardContent>
