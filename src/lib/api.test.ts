@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@/types";
-import { cacheUser, getBolImageUrl, getCachedUser } from "./api";
+import { cacheUser, getBolImageUrl, getCachedUser, getMe, login } from "./api";
 
 const fetchMock = vi.fn();
 const tokenFor = (sub: string) => `header.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.signature`;
@@ -47,5 +47,50 @@ describe("cached user", () => {
       localStorage.setItem("automari_token", unreadable);
       expect(getCachedUser()).toBeNull();
     }
+  });
+});
+
+describe("401", () => {
+  const user = { id: "u1", name: "Pat Example" } as User;
+  let navigations: string[];
+  beforeEach(() => {
+    navigations = [];
+    vi.stubGlobal("location", {
+      set href(to: string) {
+        navigations.push(`push ${to}`);
+      },
+      replace: (to: string) => navigations.push(`replace ${to}`),
+    });
+  });
+  const answer401 = (error: string) =>
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error }), { status: 401 }));
+
+  it("from sign-in keeps the stored login and passes on the server's message", async () => {
+    const token = tokenFor("u1");
+    localStorage.setItem("automari_token", token);
+    cacheUser(user);
+    answer401("Invalid email or password");
+
+    await expect(login("pat@example.com", "wrong")).rejects.toMatchObject({
+      status: 401,
+      message: "Invalid email or password",
+    });
+    expect(navigations).toEqual([]);
+    expect(localStorage.getItem("automari_token")).toBe(token);
+    expect(getCachedUser()).toEqual(user);
+  });
+
+  it.each([
+    ["with a token", tokenFor("u1"), "push /login"],
+    ["without a token", null, "replace /login"],
+  ])("from any other call still signs out, %s", async (_name, token, navigation) => {
+    if (token) localStorage.setItem("automari_token", token);
+    cacheUser(user);
+    answer401("Not authenticated");
+
+    await expect(getMe()).rejects.toMatchObject({ status: 401, message: "Unauthorized" });
+    expect(navigations).toEqual([navigation]);
+    expect(localStorage.getItem("automari_token")).toBeNull();
+    expect(sessionStorage.getItem("automari_user")).toBeNull();
   });
 });
