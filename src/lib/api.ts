@@ -580,6 +580,7 @@ export async function reviewRateCon(
     fuel_surcharge?: number;
     total_rate?: number;
     accessorials?: import("@/types").AccessorialItem[];
+    expected_updated_at?: string;
   }
 ) {
   return request<import("@/types").RateConfirmation>(
@@ -588,10 +589,10 @@ export async function reviewRateCon(
   );
 }
 
-export async function rejectRateCon(id: string, reason?: string) {
+export async function rejectRateCon(id: string, reason?: string, expectedUpdatedAt?: string) {
   return request<import("@/types").RateConfirmation>(
     `/api/loads/rate-cons/${id}/reject`,
-    { method: "POST", body: JSON.stringify({ reason }) }
+    { method: "POST", body: JSON.stringify({ reason, expected_updated_at: expectedUpdatedAt }) }
   );
 }
 

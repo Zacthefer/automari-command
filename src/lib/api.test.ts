@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@/types";
-import { cacheUser, getBolImageUrl, getCachedUser, getMe, login } from "./api";
+import {
+  cacheUser,
+  createCarrierLogin,
+  getBolImageUrl,
+  getCachedUser,
+  getMe,
+  login,
+  rejectRateCon,
+  reviewRateCon,
+} from "./api";
 
 const fetchMock = vi.fn();
 const tokenFor = (sub: string) => `header.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.signature`;
@@ -50,6 +59,24 @@ describe("cached user", () => {
   });
 });
 
+describe("rate con decisions", () => {
+  const sent = () => JSON.parse((fetchMock.mock.lastCall as [string, RequestInit])[1].body as string);
+  beforeEach(() => fetchMock.mockImplementation(async () => new Response("{}")));
+
+  it("leaves out expected_updated_at when there is none", async () => {
+    await reviewRateCon("r1", { approve: true, expected_updated_at: undefined });
+    expect(sent()).toEqual({ approve: true });
+
+    await rejectRateCon("r1", undefined, undefined);
+    expect(sent()).toEqual({});
+  });
+
+  it("sends expected_updated_at with a rejection exactly as given", async () => {
+    await rejectRateCon("r1", undefined, "2026-12-29T01:44:16.011266-05:00");
+    expect(sent()).toEqual({ expected_updated_at: "2026-12-29T01:44:16.011266-05:00" });
+  });
+});
+
 describe("401", () => {
   const user = { id: "u1", name: "Pat Example" } as User;
   let navigations: string[];
@@ -90,6 +117,20 @@ describe("401", () => {
 
     await expect(getMe()).rejects.toMatchObject({ status: 401, message: "Unauthorized" });
     expect(navigations).toEqual([navigation]);
+    expect(localStorage.getItem("automari_token")).toBeNull();
+    expect(sessionStorage.getItem("automari_user")).toBeNull();
+  });
+
+  it("from a POST that isn't sign-in still signs out", async () => {
+    localStorage.setItem("automari_token", tokenFor("u1"));
+    cacheUser(user);
+    answer401("Not authenticated");
+
+    const save = createCarrierLogin({ email: "sam@example.com", password: "x", name: "Sam", tenant_id: "t1" });
+
+    await expect(save).rejects.toMatchObject({ status: 401, message: "Unauthorized" });
+    expect((fetchMock.mock.lastCall as [string, RequestInit])[1].method).toBe("POST");
+    expect(navigations).toEqual(["push /login"]);
     expect(localStorage.getItem("automari_token")).toBeNull();
     expect(sessionStorage.getItem("automari_user")).toBeNull();
   });

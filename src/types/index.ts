@@ -219,6 +219,8 @@ export interface RateConfirmation {
   total_rate: number | null;
   approved_at: string | null;
   created_at: string;
+  /** opaque: send back unchanged, never parse */
+  updated_at?: string;
 }
 
 export interface LoadDocument {
