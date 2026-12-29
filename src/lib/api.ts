@@ -52,12 +52,29 @@ export function cacheUser(user: import("@/types").User): void {
   sessionStorage.setItem("automari_user", JSON.stringify(user));
 }
 
+/**
+ * The user id (`sub`) written in a login token, or null if it can't be read. It only says whose
+ * cached data this is; the server is what checks the token.
+ */
+export function tokenUserId(token: string): string | null {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { sub } = JSON.parse(atob(payload)) as { sub?: unknown };
+    return typeof sub === "string" ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The cached user, but only if the current token is theirs: another tab may have switched accounts. */
 export function getCachedUser(): import("@/types").User | null {
-  if (typeof window === "undefined") return null;
+  const token = getToken();
+  if (!token) return null;
   const raw = sessionStorage.getItem("automari_user");
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as import("@/types").User;
+    const user = JSON.parse(raw) as import("@/types").User;
+    return user.id === tokenUserId(token) ? user : null;
   } catch {
     return null;
   }
@@ -105,7 +122,9 @@ async function request<T>(
   if (response.status === 401) {
     clearToken();
     if (typeof window !== "undefined") {
-      window.location.href = "/login";
+      // With no token to send, this tab was already signed out: don't add a history entry
+      if (token) window.location.href = "/login";
+      else window.location.replace("/login");
     }
     throw new ApiError("Unauthorized", 401);
   }
@@ -305,10 +324,10 @@ export async function downloadInvoicePdf(id: string): Promise<Blob> {
   return response.blob();
 }
 
-export function getBolImageUrl(bolId: string): string {
-  const token = getToken();
-  const base = `${API_BASE}/api/bol/${bolId}/image`;
-  return token ? `${base}?token=${token}` : base;
+/** A link that opens this one photo for a few minutes, so the login token never goes in a URL. */
+export async function getBolImageUrl(bolId: string): Promise<string> {
+  const { url } = await request<{ url: string; expires_in: number }>(`/api/bol/${bolId}/image-url`);
+  return url;
 }
 
 // ── Compliance ────────────────────────────────────────

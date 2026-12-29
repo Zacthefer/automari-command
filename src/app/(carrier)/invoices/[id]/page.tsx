@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { InvoiceStatusChip } from "@/components/invoices/invoice-status-chip";
+import { BolPhoto } from "@/components/invoices/bol-photo";
 import {
   getInvoice,
   sendInvoice,
@@ -30,7 +31,6 @@ import {
   updateInvoice,
   downloadInvoicePdf,
   getBol,
-  getBolImageUrl,
   ApiError,
 } from "@/lib/api";
 import type { Invoice, BOL } from "@/types";
@@ -451,15 +451,7 @@ export default function InvoiceDetailPage() {
                 <>
                   <Separator className="mb-4" />
                   <div className="rounded-lg border border-slate-200 overflow-hidden bg-slate-50 p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={getBolImageUrl(bol.id)}
-                      alt="Bill of Lading"
-                      className="max-h-[500px] w-auto mx-auto rounded"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).style.display = "none";
-                      }}
-                    />
+                    <BolPhoto key={bol.id} bolId={bol.id} />
                   </div>
                 </>
               )}
