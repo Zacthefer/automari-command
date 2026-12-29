@@ -129,6 +129,43 @@ it("a loaded photo or Try again allows one more automatic new link", async () =>
   expect(alertText()).toBeNull();
 });
 
+/** True while focus is on the photo area or something in it. */
+const focusStays = (area: Element | null) => document.activeElement !== document.body && !!area?.contains(document.activeElement);
+
+it("keeps focus in the photo area after Try again", async () => {
+  const { container } = render(<BolPhoto bolId="b1" />);
+  const clickTryAgain = () =>
+    settle(() => {
+      tryAgain()!.focus();
+      fireEvent.click(tryAgain()!);
+    });
+  await refuse(0, 500);
+
+  await clickTryAgain();
+  expect(focusStays(container.firstElementChild)).toBe(true);
+  await refuse(1, 500);
+  expect(alertText()).toContain(FAILED);
+  expect(focusStays(container.firstElementChild)).toBe(true);
+
+  await clickTryAgain();
+  await link(2, "https://example.test/three");
+  expect(focusStays(container.firstElementChild)).toBe(true);
+  fireEvent.load(photo()!);
+  expect(visiblePhoto()).not.toBeNull();
+  expect(focusStays(container.firstElementChild)).toBe(true);
+});
+
+it("never takes focus on first load or on the automatic retry", async () => {
+  render(<BolPhoto bolId="b1" />);
+  await link(0, "https://example.test/one");
+  await breakPhoto();
+  await link(1, "https://example.test/two");
+  expect(document.activeElement).toBe(document.body);
+  await breakPhoto();
+  expect(alertText()).toContain(FAILED);
+  expect(document.activeElement).toBe(document.body);
+});
+
 it("ignores a late answer for another BOL", async () => {
   const view = render(<BolPhoto bolId="b1" />);
   view.rerender(<BolPhoto bolId="b2" />);

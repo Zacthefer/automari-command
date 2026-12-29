@@ -47,6 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   // Who this tab loaded as
   const identity = useRef<string | null>(null);
+  // Set once nothing more will fill this screen in, so it can't simply be resumed
+  const givenUp = useRef(false);
+  // The page to move to after following another tab. A new object each time, so it can be asked twice.
+  const [leaveFor, setLeaveFor] = useState<{ path: string } | null>(null);
 
   const refresh = useCallback(async () => {
     const token = getToken();
@@ -63,8 +67,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState({ user: cached, loading: false, error: null });
     }
 
-    // Another tab can sign in as someone else while the server is answering
-    const stale = () => identityOf(getToken()) !== askedAs;
+    // While the server is answering, another tab can switch accounts, or a 401 can sign this one out
+    const stale = () => {
+      if (identityOf(getToken()) === askedAs) return false;
+      givenUp.current = true;
+      return true;
+    };
     try {
       const user = await getMe();
       if (stale()) return;
@@ -87,10 +95,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (identity.current === null) return;
       const now = identityOf(getToken());
       if (now === identity.current) return;
+      givenUp.current = true;
       // Take the old account's screen down. `loading` keeps the layouts from redirecting first.
       setState({ user: null, loading: true, error: null });
-      // A full load, so nothing from the old account stays in memory
-      window.location.href = now === null ? "/login" : "/dashboard";
+      setLeaveFor({ path: now === null ? "/login" : "/dashboard" });
+    }
+    function onPageShow(e: PageTransitionEvent) {
+      // Back can restore a page that was given up, still on its loading screen
+      if (e.persisted && givenUp.current && identityOf(getToken()) === identity.current) window.location.reload();
+      else sync();
     }
     function onStorage(e: StorageEvent) {
       if (e.key === "automari_token" || e.key === null) sync();
@@ -101,14 +114,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     window.addEventListener("storage", onStorage);
-    window.addEventListener("pageshow", sync);
+    window.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pageshow", sync);
+      window.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
+
+  // Navigating from an effect means the old screen, and any "Leave site?" guard on it, is gone first
+  useEffect(() => {
+    // A full load, so nothing from the old account stays in memory. `replace`, so Back isn't a trap.
+    if (leaveFor) window.location.replace(leaveFor.path);
+  }, [leaveFor]);
 
   const logout = useCallback(() => {
     apiLogout();

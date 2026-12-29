@@ -122,7 +122,9 @@ async function request<T>(
   if (response.status === 401) {
     clearToken();
     if (typeof window !== "undefined") {
-      window.location.href = "/login";
+      // With no token to send, this tab was already signed out: don't add a history entry
+      if (token) window.location.href = "/login";
+      else window.location.replace("/login");
     }
     throw new ApiError("Unauthorized", 401);
   }
