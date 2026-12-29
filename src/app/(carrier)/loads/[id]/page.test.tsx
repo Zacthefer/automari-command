@@ -109,6 +109,7 @@ describe("approve and reject", () => {
 
     fireEvent.click(button("Approve"));
     await waitFor(() => expect(fetches()).toBe(2));
+    await waitFor(() => expect(button("Reject").disabled).toBe(false));
     fireEvent.click(button("Reject"));
     await waitFor(() => expect(fetches()).toBe(3));
 
@@ -139,7 +140,7 @@ describe("when the rate con changed after you opened it", () => {
     expect(card(1).contains(alert)).toBe(true);
     expect(within(card(1)).getAllByText("$2,000.00")).toHaveLength(2); // header total and linehaul
     expect(within(card(1)).queryByText("$2,400.00")).toBeNull();
-    expect(document.activeElement).toBe(alert);
+    await waitFor(() => expect(document.activeElement).toBe(alert));
     expect(button("Approve").disabled).toBe(false);
     expect(button("Reject").disabled).toBe(false);
     expect(sent()).toHaveLength(1);
@@ -186,7 +187,7 @@ describe("when the rate con changed after you opened it", () => {
     expect(screen.getByText("No rate confirmations yet.")).toBeTruthy();
     // At the top of the page: ahead of the first card
     expect(alert.compareDocumentPosition(screen.getByText("Load Details")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.activeElement).toBe(alert);
+    await waitFor(() => expect(document.activeElement).toBe(alert));
   });
 
   it("typed payment details survive a conflict", async () => {
