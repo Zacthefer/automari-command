@@ -2,12 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { flushSync } from "react-dom";
 import { BrandMark } from "@/components/layout/brand-mark";
 import { SignInOverlay } from "@/components/auth/signin-overlay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { login, wakeApi } from "@/lib/api";
+import { ApiError, login, wakeApi } from "@/lib/api";
 
 type Phase = "idle" | "waking" | "signing" | "routing";
 
@@ -48,6 +49,7 @@ export default function LoginPage() {
     setError(null);
 
     const form = new FormData(e.currentTarget);
+    const passwordBox = e.currentTarget.elements.namedItem("password") as HTMLInputElement;
     const email = form.get("email") as string;
     const password = form.get("password") as string;
 
@@ -68,11 +70,26 @@ export default function LoginPage() {
       setPhase("routing");
       window.location.assign("/dashboard");
     } catch (err) {
-      setPhase("idle");
-      setLoading(false);
-      setError(
-        err instanceof Error ? err.message : "Invalid email or password"
-      );
+      const status = err instanceof ApiError ? err.status : null;
+      let message = err instanceof Error ? err.message : "Invalid email or password";
+      if (status === 429) {
+        message = "Too many sign-in tries. Wait 15 minutes, then try again.";
+      } else if (status !== null && status >= 500) {
+        message = "Something went wrong on our side. Try again in a minute.";
+      } else if (err instanceof TypeError) {
+        // fetch rejects with a TypeError when it gets no readable response
+        message = "Couldn't reach Automari. Check your connection and try again.";
+      }
+      // Render now: a disabled box can't take focus
+      flushSync(() => {
+        setPhase("idle");
+        setLoading(false);
+        setError(message);
+      });
+      if (status === 401) {
+        passwordBox.value = "";
+        passwordBox.focus();
+      }
     }
   }
 
@@ -157,7 +174,7 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
                 {error}
               </div>
             )}
