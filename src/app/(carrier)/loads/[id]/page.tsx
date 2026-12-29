@@ -372,7 +372,7 @@ export default function LoadDetailPage() {
 
   const fetchLoad = useCallback(() => {
     if (!params.id) return;
-    getLoad(params.id as string)
+    return getLoad(params.id as string)
       .then(setLoad)
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Failed to load")
@@ -391,7 +391,8 @@ export default function LoadDetailPage() {
     setConflict(null);
     try {
       await send();
-      fetchLoad();
+      // Buttons stay off until the saved state is on screen
+      await fetchLoad();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         let message = err.message;
@@ -424,7 +425,6 @@ export default function LoadDetailPage() {
   async function handleSubmitPayment() {
     if (!load) return;
     setError(null);
-    setConflict(null);
     const updated = await submitForPayment(load.id, {
       path: submitPath,
       external_reference: submitRef || undefined,
@@ -589,11 +589,16 @@ export default function LoadDetailPage() {
                 onError={(err) =>
                   setError(err instanceof Error ? err.message : "Submission failed")
                 }
-                onBusyChange={setSubmitBusy}
+                onBusyChange={(busy) => {
+                  setSubmitBusy(busy);
+                  // Pressing submit is the next action. The later commit must not erase a newer message
+                  if (busy) setConflict(null);
+                }}
                 undoLabel="Undo submit"
                 committingLabel={submitPath === "direct" ? "Emailing…" : "Saving…"}
                 doneLabel={submitPath === "direct" ? "Emailed" : "Marked as submitted"}
-                disabled={actionLoading}
+                // Never off while counting down: that would take Undo away while the submit still goes out
+                disabled={actionLoading && !submitBusy}
               />
               <Button
                 variant="outline"

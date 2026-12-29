@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadDetail, RateConfirmation } from "@/types";
 import LoadDetailPage from "./page";
@@ -67,6 +67,19 @@ const fetches = () => calls().filter((c) => c.method === "GET").length;
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const card = (version: number) => screen.getByText(`v${version}`).closest("div.rounded-lg") as HTMLElement;
 
+const buttonIn = (version: number, name: string) =>
+  within(card(version)).getByRole("button", { name }) as HTMLButtonElement;
+
+/** A reply that arrives when the test says so. */
+function held() {
+  let resolve!: (response: Response) => void;
+  const response = new Promise<Response>((r) => (resolve = r));
+  return { reply: () => response, arrive: async (reply: Reply) => resolve(await reply()) };
+}
+
+/** Lets the page apply whatever it has queued, before checking that something did not happen. */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
 /** Rate cons that aren't approved start closed. */
 async function open(version = 1) {
   fireEvent.click(await screen.findByText(`v${version}`));
@@ -82,6 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -114,6 +128,137 @@ describe("approve and reject", () => {
     await waitFor(() => expect(fetches()).toBe(3));
 
     expect(sent().map((c) => c.body)).toEqual([{ approve: true }, {}]);
+  });
+});
+
+describe("the reload after a save", () => {
+  it.each(["Approve", "Reject"])("keeps the buttons off until it ends (%s)", async (name) => {
+    const reload = held();
+    serve([json(loadWith([rateCon()])), reload.reply]);
+    render(<LoadDetailPage />);
+    await open();
+
+    fireEvent.click(button(name));
+    await waitFor(() => expect(fetches()).toBe(2));
+    await settle();
+
+    expect(button("Approve").disabled).toBe(true);
+    expect(button("Reject").disabled).toBe(true);
+    await reload.arrive(json(loadWith([rateCon()])));
+    await waitFor(() => expect(button("Approve").disabled).toBe(false));
+  });
+
+  it("can't put old values over a later conflict's values", async () => {
+    const second = (over: Partial<RateConfirmation> = {}) => loadWith([rateCon(), rateCon({ id: "r2", version: 2, ...over })]);
+    const newer = second({ linehaul: 2000, total_rate: 2000, updated_at: V2 });
+    const reload = held();
+    serve([json(second()), reload.reply, json(newer)], [saved, conflict]);
+    render(<LoadDetailPage />);
+    await open(1);
+    await open(2);
+    fireEvent.click(buttonIn(1, "Approve"));
+    await waitFor(() => expect(fetches()).toBe(2));
+    await settle();
+
+    // Try the second one while the first reload is still on its way, with values from before the change
+    fireEvent.click(buttonIn(2, "Approve"));
+    await settle();
+    await reload.arrive(json(second()));
+    await waitFor(() => expect(buttonIn(2, "Approve").disabled).toBe(false));
+    await settle();
+
+    // Never "check the latest details" above values older than the ones that were refused
+    const oldValuesShown = within(card(2)).queryAllByText("$2,400.00").length > 0;
+    expect(screen.queryByRole("alert") !== null && oldValuesShown).toBe(false);
+    expect(sent()).toHaveLength(1);
+
+    fireEvent.click(buttonIn(2, "Approve"));
+    await screen.findByRole("alert");
+    expect(within(card(2)).getAllByText("$2,000.00")).toHaveLength(2);
+  });
+
+  it("gives the buttons back if it fails, with the error at the top", async () => {
+    serve([json(loadWith([rateCon()])), json({ error: "Something broke" }, 500)]);
+    render(<LoadDetailPage />);
+    await open();
+
+    fireEvent.click(button("Approve"));
+
+    const shown = await screen.findByText("Something broke");
+    expect(card(1).contains(shown)).toBe(false);
+    await waitFor(() => expect(button("Approve").disabled).toBe(false));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(card(1)).getAllByText("$2,400.00")).toHaveLength(2);
+  });
+});
+
+// A load can be ready to submit on its approved rate con while a newer one waits for review
+describe("submit for payment next to a rate con in review", () => {
+  const ready = { payment_status: "ready_to_submit" as const };
+  const submitted = { payment_status: "submitted" as const };
+  const submits = () => sent().filter((c) => c.path === "/api/loads/l1/submit");
+
+  function startCountdown() {
+    fireEvent.click(button("Submit for Payment"));
+    fireEvent.click(button("Email packet to broker"));
+  }
+
+  it("can still be undone while a rate con is being saved and reloaded", async () => {
+    const save = held();
+    const reload = held();
+    serve([json(loadWith([rateCon()], ready)), reload.reply], [save.reply]);
+    render(<LoadDetailPage />);
+    await open();
+    startCountdown();
+    const undo = () => screen.getByRole("button", { name: /Undo submit/ }) as HTMLButtonElement;
+
+    fireEvent.click(button("Approve"));
+    expect(undo().disabled).toBe(false);
+    await save.arrive(saved);
+    await waitFor(() => expect(fetches()).toBe(2));
+    await settle();
+    expect(undo().disabled).toBe(false);
+
+    fireEvent.click(undo());
+
+    // Undone, and a new one can't be started until the reload ends
+    expect(button("Email packet to broker").disabled).toBe(true);
+    await reload.arrive(json(loadWith([rateCon()], ready)));
+    await waitFor(() => expect(button("Email packet to broker").disabled).toBe(false));
+    expect(submits()).toHaveLength(0);
+  });
+
+  it("a countdown that commits keeps a message that arrived after it started", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve(
+      [json(loadWith([rateCon()], ready)), json(loadWith([corrected()], ready))],
+      [conflict, json(loadWith([corrected()], submitted))],
+    );
+    render(<LoadDetailPage />);
+    await open();
+    startCountdown();
+    fireEvent.click(button("Approve"));
+    await screen.findByRole("alert");
+
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() => expect(submits()).toHaveLength(1));
+    await settle();
+
+    expect(screen.getByRole("alert").textContent).toBe(STALE);
+  });
+
+  it("pressing submit clears a message already shown", async () => {
+    serve([json(loadWith([rateCon()], ready)), json(loadWith([corrected()], ready))], [conflict]);
+    render(<LoadDetailPage />);
+    await open();
+    fireEvent.click(button("Approve"));
+    await screen.findByRole("alert");
+
+    startCountdown();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Undo submit/ }));
+    expect(submits()).toHaveLength(0);
   });
 });
 
