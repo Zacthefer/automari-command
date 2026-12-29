@@ -119,7 +119,8 @@ async function request<T>(
     if (options.method && options.method !== "GET") clearPageCache();
   });
 
-  if (response.status === 401) {
+  // A 401 from sign-in rejects that attempt; it says nothing about a login already stored
+  if (response.status === 401 && path !== "/api/auth/login") {
     clearToken();
     if (typeof window !== "undefined") {
       // With no token to send, this tab was already signed out: don't add a history entry
